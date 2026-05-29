@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>品牌鞋款測驗</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="mobile-viewport.js"></script>
+</head>
+<body>
+<header class="app-header">
+    <div class="header-inner">
+        <div class="app-title">
+            <strong>品牌鞋款測驗</strong>
+            <span>看鞋型，判斷品牌與型號</span>
+        </div>
+        <div class="header-actions">
+            <div class="header-stat">
+                <span>本輪</span><b id="round-stat">0/10</b>
+                <span>最佳</span><b id="best-stat">-</b>
+            </div>
+            <button type="button" id="visual-mode-toggle" class="visual-toggle" role="switch" aria-checked="true" aria-label="圖檔與 SVG 切換">
+                <span class="image-label">圖檔</span>
+                <span class="svg-label">SVG</span>
+            </button>
+        </div>
+    </div>
+</header>
+
+<main class="app-main">
+    <div class="main-inner">
+        <div class="toolbar">
+            <div class="segmented" aria-label="測驗模式">
+                <button type="button" data-mode="combo" class="active">品牌+型號</button>
+                <button type="button" data-mode="brand">品牌</button>
+                <button type="button" data-mode="model">型號</button>
+            </div>
+            <button type="button" id="missed-btn" class="btn ghost">錯題練習</button>
+            <button type="button" id="restart-btn" class="btn secondary">重新開始</button>
+        </div>
+        <p id="source-note" class="source-note"></p>
+        <div id="quiz-root"></div>
+    </div>
+</main>
+
+<nav class="tab-bar" aria-label="主導覽">
+    <a class="tab-item" href="catalog.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        鞋款圖鑑
+    </a>
+    <a class="tab-item active" href="quiz-challenge.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 8-4.5-.5-8-3-8-8V7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 12l2 2 4-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        測驗
+    </a>
+    <a class="tab-item" href="brand-guide.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 4v16M17 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        品牌對照
+    </a>
+</nav>
+
+<script src="shoes-data.js"></script>
+<script src="image-overrides.js"></script>
+<script src="shoe-art.js"></script>
+<script src="visual-mode.js"></script>
+<script>
+const TOTAL_ROUNDS = 10;
+const root = document.getElementById('quiz-root');
+const roundStat = document.getElementById('round-stat');
+const bestStat = document.getElementById('best-stat');
+const missedBtn = document.getElementById('missed-btn');
+const sourceNote = document.getElementById('source-note');
+
+const quiz = {
+    mode: 'combo',
+    onlyMissed: false,
+    round: 0,
+    score: 0,
+    answered: false,
+    hintVisible: false,
+    current: null,
+    options: [],
+    missedThisRun: []
+};
+
+const storage = {
+    best: JSON.parse(localStorage.getItem('shoeQuizBest') || '{}'),
+    missed: JSON.parse(localStorage.getItem('shoeQuizMissed') || '[]')
+};
+
+sourceNote.textContent = window.SHOE_SOURCE.note;
+
+function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (char) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char];
+    });
+}
+
+function shuffle(list) {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+}
+
+function unique(list) {
+    return [...new Set(list)];
+}
+
+function modeLabel(mode) {
+    if (mode === 'brand') return '品牌';
+    if (mode === 'model') return '型號';
+    return '品牌+型號';
+}
+
+function difficultyLabel(level) {
+    return { easy: '入門', medium: '進階', hard: '挑戰' }[level] || level;
+}
+
+function pool() {
+    if (!quiz.onlyMissed) return window.SHOE_DB;
+    const missedSet = new Set(storage.missed);
+    const missedPool = window.SHOE_DB.filter(item => missedSet.has(item.id));
+    return missedPool.length >= 4 ? missedPool : window.SHOE_DB;
+}
+
+function answerText(item, mode) {
+    if (mode === 'brand') return item.brand;
+    if (mode === 'model') return item.model;
+    return item.brand + ' / ' + item.model;
+}
+
+function answerSub(item, mode) {
+    if (mode === 'brand') return item.family + ' · ' + item.model;
+    if (mode === 'model') return item.brand + ' · ' + item.family;
+    return item.family + ' · ' + item.year;
+}
+
+function buildOptions(target) {
+    if (quiz.mode === 'brand') {
+        const brands = unique(window.SHOE_DB.map(item => item.brand)).filter(brand => brand !== target.brand);
+        return shuffle([target.brand, ...shuffle(brands).slice(0, 3)]).map(brand => {
+            const sample = window.SHOE_DB.find(item => item.brand === brand);
+            return { key: brand, main: brand, sub: sample ? sample.family : '品牌' };
+        });
+    }
+
+    const candidates = shuffle(window.SHOE_DB.filter(item => item.id !== target.id)).slice(0, 3);
+    return shuffle([target, ...candidates]).map(item => ({
+        key: item.id,
+        main: answerText(item, quiz.mode),
+        sub: answerSub(item, quiz.mode)
+    }));
+}
+
+function correctKey() {
+    return quiz.mode === 'brand' ? quiz.current.brand : quiz.current.id;
+}
+
+function updateHeader() {
+    roundStat.textContent = Math.min(quiz.round, TOTAL_ROUNDS) + '/' + TOTAL_ROUNDS;
+    const best = storage.best[quiz.mode];
+    bestStat.textContent = best ? best + '/' + TOTAL_ROUNDS : '-';
+    missedBtn.classList.toggle('active', quiz.onlyMissed);
+    missedBtn.textContent = quiz.onlyMissed ? '全部題庫' : '錯題練習';
+}
+
+function startQuiz() {
+    quiz.round = 0;
+    quiz.score = 0;
+    quiz.answered = false;
+    quiz.hintVisible = false;
+    quiz.current = null;
+    quiz.options = [];
+    quiz.missedThisRun = [];
+    updateHeader();
+    nextQuestion();
+}
+
+function nextQuestion() {
+    if (quiz.round >= TOTAL_ROUNDS) {
+        renderSummary();
+        return;
+    }
+    quiz.round += 1;
+    quiz.answered = false;
+    quiz.hintVisible = false;
+    const activePool = pool();
+    quiz.current = activePool[Math.floor(Math.random() * activePool.length)];
+    quiz.options = buildOptions(quiz.current);
+    updateHeader();
+    renderQuestion();
+}
+
+function renderQuestion() {
+    const item = quiz.current;
+    const question = quiz.mode === 'brand'
+        ? '這雙鞋是哪個品牌？'
+        : quiz.mode === 'model'
+            ? '這雙鞋是哪個型號？'
+            : '選出這雙鞋的品牌與型號';
+    const hints = [
+        '<span class="hint-tag">' + esc(item.family) + '</span>',
+        '<span class="hint-tag">' + esc(difficultyLabel(item.difficulty)) + '</span>',
+        '<span class="hint-tag">' + esc(item.year) + '</span>'
+    ];
+    if (quiz.hintVisible) {
+        hints.push('<span class="hint-tag">' + esc(item.cues[0]) + '</span>');
+    }
+
+    root.innerHTML = `
+        <section class="quiz-layout">
+            <div class="panel shoe-stage">
+                <div>
+                    <div class="question-meta">
+                        <span>${esc(modeLabel(quiz.mode))}測驗</span>
+                        <span>得分 ${quiz.score}</span>
+                    </div>
+                    <p class="question-text">${question}</p>
+                </div>
+                <div class="shoe-frame">${ShoeVisual.render(item)}</div>
+                <div class="hint-row">${hints.join('')}</div>
+            </div>
+            <div class="panel answer-panel">
+                <div class="option-grid">
+                    ${quiz.options.map(option => `
+                        <button type="button" class="option-btn" data-answer="${esc(option.key)}">
+                            <strong>${esc(option.main)}</strong>
+                            <span>${esc(option.sub)}</span>
+                        </button>
+                    `).join('')}
+                </div>
+                <div id="feedback" class="feedback">
+                    <strong>等待作答</strong>
+                    <span>可先觀察鞋型、鞋頭、中底與側邊飾片。</span>
+                </div>
+                <div class="quiz-actions">
+                    <button type="button" class="btn ghost" id="hint-btn">${quiz.hintVisible ? '隱藏提示' : '顯示提示'}</button>
+                    <button type="button" class="btn" id="next-btn" ${quiz.answered ? '' : 'disabled'}>下一題</button>
+                </div>
+            </div>
+        </section>
+    `;
+
+    document.querySelectorAll('.option-btn').forEach(button => {
+        button.addEventListener('click', () => checkAnswer(button));
+    });
+    document.getElementById('hint-btn').addEventListener('click', () => {
+        if (!quiz.answered) {
+            quiz.hintVisible = !quiz.hintVisible;
+            renderQuestion();
+        }
+    });
+    document.getElementById('next-btn').addEventListener('click', nextQuestion);
+}
+
+function checkAnswer(button) {
+    if (quiz.answered) return;
+    quiz.answered = true;
+
+    const expected = correctKey();
+    const picked = button.dataset.answer;
+    const isCorrect = picked === expected;
+    if (isCorrect) {
+        quiz.score += 1;
+    } else {
+        rememberMiss(quiz.current.id);
+        quiz.missedThisRun.push(quiz.current.id);
+    }
+
+    document.querySelectorAll('.option-btn').forEach(option => {
+        option.disabled = true;
+        if (option.dataset.answer === expected) option.classList.add('correct');
+    });
+    if (!isCorrect) button.classList.add('wrong');
+
+    const feedback = document.getElementById('feedback');
+    feedback.innerHTML = isCorrect
+        ? `<strong>答對</strong><span>${esc(answerText(quiz.current, 'combo'))}</span>`
+        : `<strong>答錯</strong><span>正確答案是 ${esc(answerText(quiz.current, 'combo'))}</span>`;
+    if (isCorrect) {
+        setTimeout(nextQuestion, 650);
+    } else {
+        document.getElementById('next-btn').disabled = false;
+    }
+    updateHeader();
+}
+
+function rememberMiss(id) {
+    const next = unique([id, ...storage.missed]).slice(0, 50);
+    storage.missed = next;
+    localStorage.setItem('shoeQuizMissed', JSON.stringify(next));
+}
+
+function clearKnownMisses(ids) {
+    if (!ids.length) return;
+    const remove = new Set(ids);
+    storage.missed = storage.missed.filter(id => !remove.has(id));
+    localStorage.setItem('shoeQuizMissed', JSON.stringify(storage.missed));
+}
+
+function renderSummary() {
+    if (!storage.best[quiz.mode] || quiz.score > storage.best[quiz.mode]) {
+        storage.best[quiz.mode] = quiz.score;
+        localStorage.setItem('shoeQuizBest', JSON.stringify(storage.best));
+    }
+    if (quiz.score === TOTAL_ROUNDS) clearKnownMisses([...(new Set(quiz.missedThisRun))]);
+    updateHeader();
+
+    const missedItems = unique(quiz.missedThisRun).map(id => window.SHOE_DB.find(item => item.id === id)).filter(Boolean);
+    root.innerHTML = `
+        <section class="panel shoe-stage">
+            <div>
+                <div class="question-meta">
+                    <span>${esc(modeLabel(quiz.mode))}測驗完成</span>
+                    <span>最佳 ${storage.best[quiz.mode]}/${TOTAL_ROUNDS}</span>
+                </div>
+                <p class="question-text">本輪得分 ${quiz.score}/${TOTAL_ROUNDS}</p>
+            </div>
+            <div class="summary-grid">
+                <div class="summary-cell"><span>正確</span><b>${quiz.score}</b></div>
+                <div class="summary-cell"><span>錯題</span><b>${missedItems.length}</b></div>
+                <div class="summary-cell"><span>模式</span><b>${esc(modeLabel(quiz.mode))}</b></div>
+            </div>
+            <div class="stack">
+                ${missedItems.length ? `
+                    <div>
+                        <h2 class="question-text">錯題重點</h2>
+                        <ul class="cue-list">
+                            ${missedItems.map(item => `<li>${esc(item.brand)} ${esc(item.model)}：${esc(item.cues[0])}</li>`).join('')}
+                        </ul>
+                    </div>
+                ` : '<div class="empty-state">這輪沒有錯題。</div>'}
+                <div class="quiz-actions">
+                    <button type="button" class="btn" id="again-btn">再測一次</button>
+                    <a class="btn ghost" href="catalog.html" style="text-align:center;text-decoration:none;display:grid;place-items:center;">查看圖鑑</a>
+                </div>
+            </div>
+        </section>
+    `;
+    document.getElementById('again-btn').addEventListener('click', startQuiz);
+}
+
+document.querySelectorAll('[data-mode]').forEach(button => {
+    button.addEventListener('click', () => {
+        quiz.mode = button.dataset.mode;
+        document.querySelectorAll('[data-mode]').forEach(item => item.classList.toggle('active', item === button));
+        startQuiz();
+    });
+});
+
+missedBtn.addEventListener('click', () => {
+    quiz.onlyMissed = !quiz.onlyMissed;
+    startQuiz();
+});
+
+document.getElementById('restart-btn').addEventListener('click', startQuiz);
+
+ShoeVisual.setup(() => {
+    if (quiz.current) renderQuestion();
+});
+startQuiz();
+</script>
+</body>
+</html>

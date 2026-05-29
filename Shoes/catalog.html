@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>鞋款圖鑑</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="mobile-viewport.js"></script>
+</head>
+<body>
+<header class="app-header">
+    <div class="header-inner">
+        <div class="app-title">
+            <strong>鞋款圖鑑</strong>
+            <span>先看特徵，再回測驗確認記憶</span>
+        </div>
+        <div class="header-actions">
+            <div class="header-stat">
+                <span>鞋款</span><b id="count-stat">0</b>
+                <span>品牌</span><b id="brand-stat">0</b>
+            </div>
+            <button type="button" id="visual-mode-toggle" class="visual-toggle" role="switch" aria-checked="true" aria-label="圖檔與 SVG 切換">
+                <span class="image-label">圖檔</span>
+                <span class="svg-label">SVG</span>
+            </button>
+        </div>
+    </div>
+</header>
+
+<main class="app-main">
+    <div class="main-inner">
+        <div class="toolbar">
+            <input id="search-input" class="search-input" type="search" placeholder="搜尋品牌、型號、特徵" autocomplete="off">
+            <div class="segmented" aria-label="難度篩選">
+                <button type="button" data-diff="all" class="active">全部</button>
+                <button type="button" data-diff="easy">入門</button>
+                <button type="button" data-diff="medium">進階</button>
+                <button type="button" data-diff="hard">挑戰</button>
+            </div>
+        </div>
+        <div id="brand-chips" class="chip-row"></div>
+        <p id="source-note" class="source-note"></p>
+        <div id="catalog-root" class="catalog-grid"></div>
+    </div>
+</main>
+
+<nav class="tab-bar" aria-label="主導覽">
+    <a class="tab-item active" href="catalog.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        鞋款圖鑑
+    </a>
+    <a class="tab-item" href="quiz-challenge.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 8-4.5-.5-8-3-8-8V7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 12l2 2 4-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        測驗
+    </a>
+    <a class="tab-item" href="brand-guide.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 4v16M17 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        品牌對照
+    </a>
+</nav>
+
+<script src="shoes-data.js"></script>
+<script src="image-overrides.js"></script>
+<script src="shoe-art.js"></script>
+<script src="visual-mode.js"></script>
+<script>
+const root = document.getElementById('catalog-root');
+const brandChips = document.getElementById('brand-chips');
+const searchInput = document.getElementById('search-input');
+const countStat = document.getElementById('count-stat');
+const brandStat = document.getElementById('brand-stat');
+const sourceNote = document.getElementById('source-note');
+const state = { brand: 'all', difficulty: 'all', query: '' };
+
+sourceNote.textContent = window.SHOE_SOURCE.note;
+
+function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (char) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char];
+    });
+}
+
+function difficultyLabel(level) {
+    return { easy: '入門', medium: '進階', hard: '挑戰' }[level] || level;
+}
+
+function brands() {
+    return [...new Set(window.SHOE_DB.map(item => item.brand))].sort((a, b) => a.localeCompare(b));
+}
+
+function renderChips() {
+    brandChips.innerHTML = [
+        `<button type="button" class="chip ${state.brand === 'all' ? 'active' : ''}" data-brand="all">全部品牌</button>`,
+        ...brands().map(brand => `<button type="button" class="chip ${state.brand === brand ? 'active' : ''}" data-brand="${esc(brand)}">${esc(brand)}</button>`)
+    ].join('');
+    brandChips.querySelectorAll('[data-brand]').forEach(button => {
+        button.addEventListener('click', () => {
+            state.brand = button.dataset.brand;
+            render();
+        });
+    });
+}
+
+function filteredItems() {
+    const query = state.query.trim().toLowerCase();
+    return window.SHOE_DB.filter(item => {
+        if (state.brand !== 'all' && item.brand !== state.brand) return false;
+        if (state.difficulty !== 'all' && item.difficulty !== state.difficulty) return false;
+        if (!query) return true;
+        const haystack = [
+            item.brand,
+            item.model,
+            item.family,
+            item.year,
+            ...item.tags,
+            ...item.cues
+        ].join(' ').toLowerCase();
+        return haystack.includes(query);
+    });
+}
+
+function renderCard(item) {
+    return `
+        <article class="panel shoe-card">
+            <div class="shoe-frame">${ShoeVisual.render(item)}</div>
+            <div class="shoe-title">
+                <div>
+                    <h2>${esc(item.brand)} ${esc(item.model)}</h2>
+                    <p>${esc(item.family)} · ${esc(item.year)}</p>
+                </div>
+                <span class="badge ${item.difficulty === 'hard' ? 'warn' : 'dark'}">${esc(difficultyLabel(item.difficulty))}</span>
+            </div>
+            <div class="hint-row">
+                ${item.tags.map(tag => `<span class="hint-tag">${esc(tag)}</span>`).join('')}
+            </div>
+            <ul class="cue-list">
+                ${item.cues.map(cue => `<li>${esc(cue)}</li>`).join('')}
+            </ul>
+        </article>
+    `;
+}
+
+function render() {
+    renderChips();
+    const items = filteredItems();
+    countStat.textContent = items.length;
+    brandStat.textContent = brands().length;
+    root.innerHTML = items.length
+        ? items.map(renderCard).join('')
+        : '<div class="panel empty-state">找不到符合條件的鞋款。</div>';
+}
+
+searchInput.addEventListener('input', () => {
+    state.query = searchInput.value;
+    render();
+});
+
+document.querySelectorAll('[data-diff]').forEach(button => {
+    button.addEventListener('click', () => {
+        state.difficulty = button.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(item => item.classList.toggle('active', item === button));
+        render();
+    });
+});
+
+ShoeVisual.setup(render);
+render();
+</script>
+</body>
+</html>

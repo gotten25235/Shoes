@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>品牌對照</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="mobile-viewport.js"></script>
+</head>
+<body>
+<header class="app-header">
+    <div class="header-inner">
+        <div class="app-title">
+            <strong>品牌對照</strong>
+            <span>把同品牌鞋款放在一起記</span>
+        </div>
+        <div class="header-actions">
+            <div class="header-stat">
+                <span>品牌</span><b id="brand-count">0</b>
+                <span>鞋款</span><b id="shoe-count">0</b>
+            </div>
+            <button type="button" id="visual-mode-toggle" class="visual-toggle" role="switch" aria-checked="true" aria-label="圖檔與 SVG 切換">
+                <span class="image-label">圖檔</span>
+                <span class="svg-label">SVG</span>
+            </button>
+        </div>
+    </div>
+</header>
+
+<main class="app-main">
+    <div class="main-inner">
+        <p id="source-note" class="source-note"></p>
+        <div id="guide-root" class="guide-grid"></div>
+    </div>
+</main>
+
+<nav class="tab-bar" aria-label="主導覽">
+    <a class="tab-item" href="catalog.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        鞋款圖鑑
+    </a>
+    <a class="tab-item" href="quiz-challenge.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 8-4.5-.5-8-3-8-8V7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 12l2 2 4-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        測驗
+    </a>
+    <a class="tab-item active" href="brand-guide.html">
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 4v16M17 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        品牌對照
+    </a>
+</nav>
+
+<script src="shoes-data.js"></script>
+<script src="image-overrides.js"></script>
+<script src="shoe-art.js"></script>
+<script src="visual-mode.js"></script>
+<script>
+const root = document.getElementById('guide-root');
+const sourceNote = document.getElementById('source-note');
+const brandCount = document.getElementById('brand-count');
+const shoeCount = document.getElementById('shoe-count');
+
+sourceNote.textContent = window.SHOE_SOURCE.note;
+
+function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (char) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char];
+    });
+}
+
+function groups() {
+    return window.SHOE_DB.reduce((acc, item) => {
+        if (!acc[item.brand]) acc[item.brand] = [];
+        acc[item.brand].push(item);
+        return acc;
+    }, {});
+}
+
+function brandCue(items) {
+    const cues = items.flatMap(item => item.cues);
+    const short = cues.slice(0, 3);
+    return short.map(cue => `<li>${esc(cue)}</li>`).join('');
+}
+
+function renderBrand(brand, items) {
+    const sample = items[0];
+    return `
+        <section class="panel brand-panel">
+            <div class="brand-head">
+                <h2>${esc(brand)}</h2>
+                <span class="badge dark">${items.length} 款</span>
+            </div>
+            <div class="shoe-frame">${ShoeVisual.render(sample)}</div>
+            <ul class="cue-list">${brandCue(items)}</ul>
+            <table class="model-table">
+                <thead>
+                    <tr>
+                        <th>型號</th>
+                        <th>分類</th>
+                        <th>辨識重點</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${items.map(item => `
+                        <tr>
+                            <td><strong>${esc(item.model)}</strong></td>
+                            <td>${esc(item.family)}</td>
+                            <td>${esc(item.cues[0])}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </section>
+    `;
+}
+
+function render() {
+    const grouped = groups();
+    const entries = Object.entries(grouped).sort((a, b) => a[0].localeCompare(b[0]));
+    brandCount.textContent = entries.length;
+    shoeCount.textContent = window.SHOE_DB.length;
+    root.innerHTML = entries.map(([brand, items]) => renderBrand(brand, items)).join('');
+}
+
+ShoeVisual.setup(render);
+render();
+</script>
+</body>
+</html>
